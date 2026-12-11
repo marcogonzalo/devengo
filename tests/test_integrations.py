@@ -8,7 +8,12 @@ from src.api.integrations.notion.client import NotionClient
 from src.api.integrations.holded.client import HoldedClient
 from src.api.integrations.fourgeeks.client import FourGeeksClient
 from src.api.integrations.fourgeeks.processor import EnrollmentProcessor, StudentProcessor
-from src.api.integrations.endpoints.holded import sync_invoices_and_clients, _create_invoice, _is_credit_note
+from src.api.integrations.endpoints.holded import (
+    sync_invoices_and_clients,
+    _create_invoice,
+    _is_credit_note,
+    _is_annulled_document,
+)
 from src.api.invoices.schemas.invoice import InvoiceCreate, InvoiceUpdate
 
 
@@ -42,9 +47,9 @@ class TestNotionIntegration:
             "name": "Test User"
         }
         mock_get.return_value = mock_response
-        
+
         result = await notion_client.get_current_user()
-        
+
         assert result["object"] == "user"
         assert result["id"] == "test-user-id"
         mock_get.assert_called_once()
@@ -56,9 +61,10 @@ class TestNotionIntegration:
         mock_response = Mock()
         mock_response.status_code = 404
         mock_response.json.return_value = {"message": "Page not found"}
-        mock_response.raise_for_status.side_effect = Exception("HTTP 404 Not Found")
+        mock_response.raise_for_status.side_effect = Exception(
+            "HTTP 404 Not Found")
         mock_get.return_value = mock_response
-        
+
         with pytest.raises(Exception):
             await notion_client.get_page_content("non-existent-id")
 
@@ -71,14 +77,15 @@ class TestNotionIntegration:
         mock_response.json.return_value = {
             "object": "list",
             "results": [
-                {"id": "page1", "properties": {"Email": {"email": "test@example.com"}}}
+                {"id": "page1", "properties": {
+                    "Email": {"email": "test@example.com"}}}
             ],
             "has_more": False
         }
         mock_post.return_value = mock_response
-        
+
         result = await notion_client.get_page_by_email("test-db-id", "Email", "test@example.com")
-        
+
         assert result["id"] == "page1"
         mock_post.assert_called_once()
 
@@ -94,9 +101,9 @@ class TestNotionIntegration:
             "has_more": False
         }
         mock_post.return_value = mock_response
-        
+
         result = await notion_client.list_pages("test-db-id")
-        
+
         assert len(result) == 2
         assert result[0]["id"] == "page1"
         mock_post.assert_called_once()
@@ -113,9 +120,9 @@ class TestNotionIntegration:
             "properties": {"Name": {"title": [{"text": {"content": "Test Page"}}]}}
         }
         mock_get.return_value = mock_response
-        
+
         result = await notion_client.get_page_content("test-page-id")
-        
+
         assert result["object"] == "page"
         assert result["id"] == "test-page-id"
 
@@ -124,7 +131,7 @@ class TestNotionIntegration:
         from src.api.integrations.notion.config import NotionConfig
         with patch('src.api.integrations.notion.config.os.getenv') as mock_getenv:
             mock_getenv.return_value = None
-            
+
             # This should not raise an error with current implementation
             # The NotionConfig accepts None values
             config = NotionConfig()
@@ -138,9 +145,10 @@ class TestNotionIntegration:
         mock_response = Mock()
         mock_response.status_code = 429
         mock_response.headers = {"Retry-After": "1"}
-        mock_response.raise_for_status.side_effect = Exception("HTTP 429 Too Many Requests")
+        mock_response.raise_for_status.side_effect = Exception(
+            "HTTP 429 Too Many Requests")
         mock_get.return_value = mock_response
-        
+
         with pytest.raises(Exception):
             await notion_client.get_current_user()
 
@@ -149,7 +157,7 @@ class TestNotionIntegration:
     async def test_notion_client_network_error(self, mock_get, notion_client):
         """Test handling of network errors"""
         mock_get.side_effect = httpx.RequestError("Network error")
-        
+
         # NotionClient wraps all exceptions in HTTPException
         with pytest.raises(HTTPException, match="Error: Network error"):
             await notion_client.get_current_user()
@@ -183,9 +191,9 @@ class TestHoldedIntegration:
             {"id": "2", "name": "Test Contact 2", "email": "test2@example.com"}
         ]
         mock_get.return_value = mock_response
-        
+
         result = await holded_client.list_contacts()
-        
+
         assert len(result) == 2
         assert result[0]["name"] == "Test Contact 1"
         mock_get.assert_called_once()
@@ -200,9 +208,9 @@ class TestHoldedIntegration:
             {"id": "3", "name": "Test Contact 3"}
         ]
         mock_get.return_value = mock_response
-        
+
         result = await holded_client.list_contacts(page=2, per_page=10)
-        
+
         # Verify pagination parameters were included in the params
         call_args = mock_get.call_args
         params = call_args[1].get('params', {})
@@ -221,9 +229,9 @@ class TestHoldedIntegration:
             "email": "specific@example.com"
         }
         mock_get.return_value = mock_response
-        
+
         result = await holded_client.get_contact("123")
-        
+
         assert result["id"] == "123"
         assert result["name"] == "Specific Contact"
 
@@ -234,9 +242,10 @@ class TestHoldedIntegration:
         mock_response = Mock()
         mock_response.status_code = 404
         mock_response.json.return_value = {"error": "Contact not found"}
-        mock_response.raise_for_status.side_effect = Exception("HTTP 404 Not Found")
+        mock_response.raise_for_status.side_effect = Exception(
+            "HTTP 404 Not Found")
         mock_get.return_value = mock_response
-        
+
         with pytest.raises(Exception):
             await holded_client.get_contact("non-existent")
 
@@ -251,9 +260,9 @@ class TestHoldedIntegration:
             {"id": "doc2", "type": "invoice", "number": "INV-002"}
         ]
         mock_get.return_value = mock_response
-        
+
         result = await holded_client.list_documents()
-        
+
         assert len(result) == 2
         assert result[0]["type"] == "invoice"
 
@@ -267,9 +276,9 @@ class TestHoldedIntegration:
             {"id": "inv1", "type": "invoice", "number": "INV-001"}
         ]
         mock_get.return_value = mock_response
-        
+
         result = await holded_client.list_documents(document_type="invoice")
-        
+
         # Verify type filter was applied
         call_args = mock_get.call_args
         assert "invoice" in str(call_args)
@@ -286,7 +295,7 @@ class TestHoldedIntegration:
         from src.api.integrations.holded.config import HoldedConfig
         with patch('src.api.integrations.holded.config.os.getenv') as mock_getenv:
             mock_getenv.return_value = None
-            
+
             with pytest.raises((ValueError, TypeError)):
                 config = HoldedConfig()
                 HoldedClient(config)
@@ -298,9 +307,10 @@ class TestHoldedIntegration:
         mock_response = Mock()
         mock_response.status_code = 401
         mock_response.json.return_value = {"error": "Unauthorized"}
-        mock_response.raise_for_status.side_effect = Exception("HTTP 401 Unauthorized")
+        mock_response.raise_for_status.side_effect = Exception(
+            "HTTP 401 Unauthorized")
         mock_get.return_value = mock_response
-        
+
         with pytest.raises(Exception):
             await holded_client.list_contacts()
 
@@ -311,9 +321,10 @@ class TestHoldedIntegration:
         mock_response = Mock()
         mock_response.status_code = 500
         mock_response.json.return_value = {"error": "Internal server error"}
-        mock_response.raise_for_status.side_effect = Exception("HTTP 500 Internal Server Error")
+        mock_response.raise_for_status.side_effect = Exception(
+            "HTTP 500 Internal Server Error")
         mock_get.return_value = mock_response
-        
+
         with pytest.raises(Exception):
             await holded_client.list_contacts()
 
@@ -325,7 +336,8 @@ class TestFourGeeksIntegration:
     def fourgeeks_client(self):
         """Create a 4Geeks client for testing"""
         from src.api.integrations.fourgeeks.client import FourGeeksCredentials
-        credentials = FourGeeksCredentials(username="test_user", password="test_pass")
+        credentials = FourGeeksCredentials(
+            username="test_user", password="test_pass")
         return FourGeeksClient(credentials)
 
     @pytest.fixture
@@ -334,7 +346,8 @@ class TestFourGeeksIntegration:
         from src.api.clients.services.client_service import ClientService
         from src.api.integrations.fourgeeks.client import FourGeeksCredentials
         client_service = ClientService(test_session)
-        credentials = FourGeeksCredentials(username="test_user", password="test_pass")
+        credentials = FourGeeksCredentials(
+            username="test_user", password="test_pass")
         fourgeeks_client = FourGeeksClient(credentials)
         return StudentProcessor(client_service, fourgeeks_client)
 
@@ -349,7 +362,7 @@ class TestFourGeeksIntegration:
         """Test successful member retrieval by email from 4Geeks"""
         # Mock the token to prevent login attempt
         fourgeeks_client._token = "mock_token"
-        
+
         mock_response = Mock()
         mock_response.status_code = 200
         mock_response.json.return_value = {
@@ -359,9 +372,9 @@ class TestFourGeeksIntegration:
             "roles": ["student"]
         }
         mock_get.return_value = mock_response
-        
+
         result = fourgeeks_client.get_member_by_email("student1@4geeks.com")
-        
+
         assert result["id"] == 1
         assert result["name"] == "Student 1"
         assert result["email"] == "student1@4geeks.com"
@@ -372,7 +385,7 @@ class TestFourGeeksIntegration:
         """Test successful cohort user retrieval"""
         # Mock the token to prevent login attempt
         fourgeeks_client._token = "mock_token"
-        
+
         mock_response = Mock()
         mock_response.status_code = 200
         mock_response.json.return_value = {
@@ -383,9 +396,9 @@ class TestFourGeeksIntegration:
             "role": "student"
         }
         mock_get.return_value = mock_response
-        
+
         result = fourgeeks_client.get_cohort_user(789, 456)
-        
+
         assert result["id"] == 123
         assert result["user_id"] == 456
         assert result["cohort_id"] == 789
@@ -395,7 +408,7 @@ class TestFourGeeksIntegration:
         """Test successful cohort retrieval by ID"""
         # Mock the token to prevent login attempt
         fourgeeks_client._token = "mock_token"
-        
+
         mock_response = Mock()
         mock_response.status_code = 200
         mock_response.json.return_value = {
@@ -405,9 +418,9 @@ class TestFourGeeksIntegration:
             "stage": "ACTIVE"
         }
         mock_get.return_value = mock_response
-        
+
         result = fourgeeks_client.get_cohort(1)
-        
+
         assert result["id"] == 1
         assert result["name"] == "Web Development Cohort"
         assert result["start_date"] == "2024-01-15"
@@ -417,7 +430,7 @@ class TestFourGeeksIntegration:
         """Test successful user enrollments retrieval"""
         # Mock the token to prevent login attempt
         fourgeeks_client._token = "mock_token"
-        
+
         mock_response = Mock()
         mock_response.status_code = 200
         mock_response.json.return_value = [
@@ -425,9 +438,9 @@ class TestFourGeeksIntegration:
             {"id": 2, "user_id": 123, "cohort_id": 789, "status": "GRADUATED"}
         ]
         mock_get.return_value = mock_response
-        
+
         result = fourgeeks_client.get_user_enrollments(123)
-        
+
         assert len(result) == 2
         assert result[0]["status"] == "ACTIVE"
 
@@ -440,15 +453,16 @@ class TestFourGeeksIntegration:
     @patch('httpx.Client.get')
     def test_fourgeeks_client_authentication_error(self, mock_get, fourgeeks_client):
         """Test handling of authentication errors"""
-        # Mock the token to prevent login attempt  
+        # Mock the token to prevent login attempt
         fourgeeks_client._token = "mock_token"
-        
+
         mock_response = Mock()
         mock_response.status_code = 401
         mock_response.json.return_value = {"error": "Invalid API key"}
-        mock_response.raise_for_status.side_effect = Exception("HTTP 401 Unauthorized")
+        mock_response.raise_for_status.side_effect = Exception(
+            "HTTP 401 Unauthorized")
         mock_get.return_value = mock_response
-        
+
         with pytest.raises(Exception):
             fourgeeks_client.get_member_by_email("test@example.com")
 
@@ -457,13 +471,14 @@ class TestFourGeeksIntegration:
         """Test handling of rate limiting"""
         # Mock the token to prevent login attempt
         fourgeeks_client._token = "mock_token"
-        
+
         mock_response = Mock()
         mock_response.status_code = 429
         mock_response.headers = {"Retry-After": "60"}
-        mock_response.raise_for_status.side_effect = Exception("HTTP 429 Too Many Requests")
+        mock_response.raise_for_status.side_effect = Exception(
+            "HTTP 429 Too Many Requests")
         mock_get.return_value = mock_response
-        
+
         with pytest.raises(Exception):
             fourgeeks_client.get_member_by_email("test@example.com")
 
@@ -476,8 +491,9 @@ class TestFourGeeksIntegration:
     def test_student_processor_find_and_link_student(self, student_processor, test_data_factory, test_session):
         """Test student processor find and link functionality"""
         # Create a test client
-        client = test_data_factory.create_client(test_session, identifier="test@example.com")
-        
+        client = test_data_factory.create_client(
+            test_session, identifier="test@example.com")
+
         # Mock the 4Geeks API response
         with patch.object(student_processor.fourgeeks_client, 'get_member_by_email') as mock_get_member:
             mock_get_member.return_value = {
@@ -485,43 +501,45 @@ class TestFourGeeksIntegration:
                 "email": "test@example.com",
                 "name": "Test Student"
             }
-            
+
             student_id, error = student_processor.find_and_link_student(
-                client.id, 
+                client.id,
                 client.identifier
             )
-            
+
             # Should successfully find and link the student
             assert error is None or error != "not_found"
             mock_get_member.assert_called_once()
 
     def test_student_processor_student_not_found(self, student_processor, test_data_factory, test_session):
         """Test student processor when student is not found"""
-        client = test_data_factory.create_client(test_session, identifier="notfound@example.com")
-        
+        client = test_data_factory.create_client(
+            test_session, identifier="notfound@example.com")
+
         with patch.object(student_processor.fourgeeks_client, 'get_member_by_email') as mock_get_member:
             mock_get_member.return_value = None
-            
+
             student_id, error = student_processor.find_and_link_student(
                 client.id,
                 client.identifier
             )
-            
+
             assert student_id is None
             assert error == "not_found"
 
     def test_student_processor_api_error(self, student_processor, test_data_factory, test_session):
         """Test student processor with API error"""
-        client = test_data_factory.create_client(test_session, identifier="error@example.com")
-        
+        client = test_data_factory.create_client(
+            test_session, identifier="error@example.com")
+
         with patch.object(student_processor.fourgeeks_client, 'get_member_by_email') as mock_get_member:
             mock_get_member.side_effect = Exception("API Error")
-            
+
             student_id, error = student_processor.find_and_link_student(
                 client.id,
                 client.identifier
             )
-            
+
             # Should handle API errors gracefully
             assert student_id is None
             assert error is not None
@@ -554,7 +572,7 @@ class TestIntegrationEndpoints:
     def test_integration_logging(self):
         """Test that integrations properly log operations"""
         # Test logging of API calls, errors, and data processing
-        pass 
+        pass
 
 
 class TestHoldedDuplicateInvoicePrevention:
@@ -608,9 +626,122 @@ class TestHoldedDuplicateInvoicePrevention:
     def test_is_credit_note_detection(self, mock_credit_note_document):
         """Test credit note detection"""
         assert _is_credit_note(mock_credit_note_document) == True
-        
-        regular_invoice = {"docNumber": "INV-001", "from": {"docType": "invoice"}}
+
+        regular_invoice = {"docNumber": "INV-001",
+                           "from": {"docType": "invoice"}}
         assert _is_credit_note(regular_invoice) == False
+
+    def test_is_credit_note_handles_missing_doc_number(self):
+        """Null/missing docNumber must not crash; treat as non-credit-note."""
+        assert _is_credit_note(
+            {"docNumber": None, "from": {"docType": "invoice"}}) is False
+        assert _is_credit_note({"from": {"docType": "invoice"}}) is False
+        assert _is_credit_note(
+            {"docNumber": "", "from": {"docType": "invoice"}}) is False
+
+    def test_is_annulled_document_detection(self):
+        """Holded status 3 is annulled; other statuses are not."""
+        assert _is_annulled_document({"status": 3}) is True
+        assert _is_annulled_document({"status": "3"}) is True
+        assert _is_annulled_document({"status": 1}) is False
+        assert _is_annulled_document({"status": 2}) is False
+        assert _is_annulled_document({}) is False
+        assert _is_annulled_document({"status": None}) is False
+
+    @pytest.mark.asyncio
+    @patch('src.api.integrations.endpoints.holded.log_integration_error')
+    @patch('src.api.integrations.endpoints.holded._get_or_create_client')
+    async def test_sync_skips_annulled_documents(
+        self, mock_get_or_create_client, mock_log_error
+    ):
+        """Annulled Holded credit notes/invoices must not be imported."""
+        mock_holded_client = AsyncMock()
+        mock_holded_client.list_documents = AsyncMock(side_effect=[
+            [],
+            [{
+                "id": "6b16afb66fe27b126804bfcf",
+                "docNumber": "CN-FS-ES260062",
+                "date": 1795993200,
+                "total": 3590,
+                "currency": "EUR",
+                "status": 3,
+                "contact": "holded-contact-456",
+                "products": [{"account": "external-service-id"}],
+                "from": {"docType": "invoice"},
+            }],
+        ])
+
+        mock_invoice_service = MagicMock()
+        mock_client_service = MagicMock()
+        mock_service_service = MagicMock()
+        mock_service_contract_service = MagicMock()
+        mock_period_service = MagicMock()
+        mock_db = MagicMock()
+
+        result = await sync_invoices_and_clients(
+            client_service=mock_client_service,
+            invoice_service=mock_invoice_service,
+            holded_client=mock_holded_client,
+            service_service=mock_service_service,
+            service_contract_service=mock_service_contract_service,
+            period_service=mock_period_service,
+            db=mock_db,
+        )
+
+        assert result["success"] is True
+        assert result["skipped"] == 1
+        assert result["errors"] == 0
+        assert result["created"] == 0
+        mock_get_or_create_client.assert_not_called()
+        mock_invoice_service.create_invoice.assert_not_called()
+        mock_log_error.assert_not_called()
+
+    @pytest.mark.asyncio
+    @patch('src.api.integrations.endpoints.holded.log_integration_error')
+    @patch('src.api.integrations.endpoints.holded._get_or_create_client')
+    async def test_sync_skips_documents_without_doc_number(
+        self, mock_get_or_create_client, mock_log_error
+    ):
+        """Draft/incomplete Holded docs with null docNumber are skipped, not errored."""
+        mock_holded_client = AsyncMock()
+        mock_holded_client.list_documents = AsyncMock(side_effect=[
+            [{
+                "id": "6b1bc222cdd37847fa077300",
+                "docNumber": None,
+                "date": 1795993200,
+                "total": 710,
+                "currency": "EUR",
+                "status": 1,
+                "contact": "holded-contact-456",
+                "products": [{"account": "external-service-id"}],
+            }],
+            [],
+        ])
+
+        mock_invoice_service = MagicMock()
+        mock_client_service = MagicMock()
+        mock_service_service = MagicMock()
+        mock_service_contract_service = MagicMock()
+        mock_period_service = MagicMock()
+        mock_db = MagicMock()
+
+        result = await sync_invoices_and_clients(
+            client_service=mock_client_service,
+            invoice_service=mock_invoice_service,
+            holded_client=mock_holded_client,
+            service_service=mock_service_service,
+            service_contract_service=mock_service_contract_service,
+            period_service=mock_period_service,
+            db=mock_db,
+        )
+
+        assert result["success"] is True
+        assert result["skipped"] == 1
+        assert result["errors"] == 0
+        assert result["created"] == 0
+        mock_get_or_create_client.assert_not_called()
+        mock_invoice_service.create_invoice.assert_not_called()
+        mock_log_error.assert_not_called()
 
     @patch('src.api.integrations.endpoints.holded.logger')
     def test_prevent_duplicate_invoice_creation(self, mock_logger, mock_holded_document):
@@ -628,65 +759,65 @@ class TestHoldedDuplicateInvoicePrevention:
         existing_invoice.total_amount = 1500.00
         existing_invoice.invoice_number = "INV-2024-001"
         existing_invoice.status = 1
-        
+
         mock_invoice_service.get_invoice_by_external_id.return_value = existing_invoice
         mock_invoice_service.update_invoice.return_value = existing_invoice
 
         # Mock client and service lookups
         mock_client = MagicMock()
         mock_client.id = 1
-        
+
         mock_service = MagicMock()
         mock_service.id = 1
-        
+
         # Mock async functions
         async def mock_get_or_create_client(*args):
             return mock_client
-            
+
         # Test the duplicate prevention logic directly
         document_id = mock_holded_document["id"]
         invoice = mock_invoice_service.get_invoice_by_external_id(document_id)
-        
+
         # Verify invoice exists (duplicate case)
         assert invoice is not None
         assert invoice.total_amount == 1500.00
-        
+
         # Verify create_invoice was not called when duplicate exists
         mock_invoice_service.create_invoice.assert_not_called()
-
 
     def test_credit_note_amount_negation(self, mock_credit_note_document):
         """Test that credit note amounts are properly negated"""
         document = mock_credit_note_document.copy()
-        
+
         if _is_credit_note(document):
             document["total"] = -abs(float(document.get("total", 0)))
-            
+
         assert document["total"] == -500.00
 
-    @patch('src.api.integrations.endpoints.holded.logger')  
+    @patch('src.api.integrations.endpoints.holded.logger')
     def test_no_update_when_amounts_are_same(self, mock_logger, mock_holded_document):
         """Test that no update occurs when amounts are the same"""
         # Mock services
         mock_invoice_service = MagicMock()
-        
+
         # Mock existing invoice with same amount as document
         existing_invoice = MagicMock()
         existing_invoice.id = 1
         existing_invoice.total_amount = 1500.00  # Same as document
         existing_invoice.invoice_number = "INV-2024-001"
         existing_invoice.status = 1
-        
+
         mock_invoice_service.get_invoice_by_external_id.return_value = existing_invoice
 
         # Simulate the update logic
         document = mock_holded_document
         document_total = document.get("total", 0)
-        
+
         # Check if amount changed (1500.00 vs 1500.00)
-        amount_changed = abs(existing_invoice.total_amount - document_total) > 0.01
+        amount_changed = abs(
+            existing_invoice.total_amount - document_total) > 0.01
         assert amount_changed == False
-        
+
         # Verify update_invoice would NOT be called
         mock_invoice_service.update_invoice.assert_not_called()
 
@@ -694,11 +825,11 @@ class TestHoldedDuplicateInvoicePrevention:
         """Test that small floating point differences are ignored"""
         amount1 = 1500.00
         amount2 = 1500.005  # Small difference
-        
+
         # Should NOT trigger update (within tolerance)
         assert abs(amount1 - amount2) <= 0.01
-        
+
         amount3 = 1500.02  # Larger difference
-        
+
         # Should trigger update (outside tolerance)
-        assert abs(amount1 - amount3) > 0.01 
+        assert abs(amount1 - amount3) > 0.01

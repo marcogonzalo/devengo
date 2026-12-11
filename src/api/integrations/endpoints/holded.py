@@ -73,8 +73,21 @@ def _create_client(contact, client_service):
     return client
 
 
+# Holded document status: 0 draft, 1 pending, 2 paid, 3 cancelled/annulled
+HOLDED_DOCUMENT_STATUS_ANNULLED = 3
+
+
 def _is_credit_note(document):
-    return document.get("docNumber").startswith("CN") and document.get("from", {}).get("docType", "") == "invoice"
+    doc_number = document.get("docNumber") or ""
+    return doc_number.startswith("CN") and document.get("from", {}).get("docType", "") == "invoice"
+
+
+def _is_annulled_document(document) -> bool:
+    """Holded cancelled/annulled documents must not be imported."""
+    try:
+        return int(document.get("status")) == HOLDED_DOCUMENT_STATUS_ANNULLED
+    except (TypeError, ValueError):
+        return False
 
 
 async def _get_or_create_client(contact_id, client_service, holded_client):
@@ -98,7 +111,7 @@ def _create_invoice(document, client, invoice_service):
     invoice_data = InvoiceCreate(
         external_id=document.get("id"),
         client_id=client.id if client else None,
-        invoice_number=document.get("docNumber", ""),
+        invoice_number=document.get("docNumber") or "",
         invoice_date=invoice_date,
         due_date=due_date,
         total_amount=document.get("total", 0.0),
@@ -250,6 +263,18 @@ async def sync_invoices_and_clients(
             try:
                 document_id = document.get("id")
                 logger.info(f"Processing document: {document_id}")
+
+                if not document.get("docNumber"):
+                    logger.info(
+                        f"Skipping document_id {document_id}: missing docNumber")
+                    skipped_count += 1
+                    continue
+
+                if _is_annulled_document(document):
+                    logger.info(
+                        f"Skipping document_id {document_id}: annulled status")
+                    skipped_count += 1
+                    continue
 
                 # Get client by Holded contact ID
                 try:
